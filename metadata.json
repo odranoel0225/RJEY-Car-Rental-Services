@@ -1,0 +1,6 @@
+{
+  "name": "RJEY CAR RENTAL SERVICES",
+  "description": "Premium car rental booking platform and fleet management dashboard for RJEY CAR RENTAL SERVICES.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

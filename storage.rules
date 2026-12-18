@@ -1,0 +1,39 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'rjeycarrentalservices@gmail.com' ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidImage(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes &&
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    // Vehicle photos: public read, admin write only (<= 8MB)
+    match /vehicles/{vehicleId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidImage(8 * 1024 * 1024);
+    }
+
+    // Customer payment proofs: owner or admin read, owner write (<= 5MB)
+    match /payment-proofs/{userId}/{bookingId}/{fileName} {
+      allow read: if isVerified() && (request.auth.uid == userId || isAdmin());
+      allow write: if isVerified() && request.auth.uid == userId && isValidImage(5 * 1024 * 1024);
+    }
+
+    // Default deny for everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,518 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'rjeycarrentalservices@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'address', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        data.role in ['CUSTOMER', 'ADMIN'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'assignedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'assignedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 180 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'brand', 'model', 'year', 'category', 'plateNumber',
+          'transmission', 'fuelType', 'seats', 'luggageCapacity', 'dailyRate',
+          'depositAmount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'brand', 'model', 'year', 'category', 'plateNumber',
+          'transmission', 'fuelType', 'seats', 'luggageCapacity', 'dailyRate',
+          'hourlyRate', 'packageRate3Days', 'packageRate7Days',
+          'northLuzonDailyRate', 'northLuzonPackageRate3Days', 'northLuzonPackageRate7Days',
+          'depositAmount', 'lateReturnHourlyFee', 'extraDriverFeePerDay', 'description',
+          'inclusions', 'exclusions', 'images', 'status', 'isSampleData',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 80 &&
+        data.year is number && data.year >= 1990 && data.year <= 2035 &&
+        data.category in ['Sedan', 'SUV', 'MPV', 'Van', 'Pickup', 'Luxury'] &&
+        data.plateNumber is string && data.plateNumber.size() >= 2 && data.plateNumber.size() <= 24 &&
+        data.transmission in ['Automatic', 'Manual'] &&
+        data.fuelType in ['Gasoline', 'Diesel', 'Hybrid', 'Electric'] &&
+        data.seats is number && data.seats >= 1 && data.seats <= 30 &&
+        data.luggageCapacity is number && data.luggageCapacity >= 0 && data.luggageCapacity <= 30 &&
+        data.dailyRate is number && data.dailyRate >= 0 && data.dailyRate <= 1000000 &&
+        (!('hourlyRate' in data) || (data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 500000)) &&
+        (!('packageRate3Days' in data) || (data.packageRate3Days is number && data.packageRate3Days >= 0 && data.packageRate3Days <= 3000000)) &&
+        (!('packageRate7Days' in data) || (data.packageRate7Days is number && data.packageRate7Days >= 0 && data.packageRate7Days <= 7000000)) &&
+        (!('northLuzonDailyRate' in data) || (data.northLuzonDailyRate is number && data.northLuzonDailyRate >= 0 && data.northLuzonDailyRate <= 1000000)) &&
+        (!('northLuzonPackageRate3Days' in data) || (data.northLuzonPackageRate3Days is number && data.northLuzonPackageRate3Days >= 0 && data.northLuzonPackageRate3Days <= 3000000)) &&
+        (!('northLuzonPackageRate7Days' in data) || (data.northLuzonPackageRate7Days is number && data.northLuzonPackageRate7Days >= 0 && data.northLuzonPackageRate7Days <= 7000000)) &&
+        data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 1000000 &&
+        (!('lateReturnHourlyFee' in data) || (data.lateReturnHourlyFee is number && data.lateReturnHourlyFee >= 0 && data.lateReturnHourlyFee <= 100000)) &&
+        (!('extraDriverFeePerDay' in data) || (data.extraDriverFeePerDay is number && data.extraDriverFeePerDay >= 0 && data.extraDriverFeePerDay <= 100000)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('inclusions' in data) || (data.inclusions is list && data.inclusions.size() <= 15 && (data.inclusions.size() == 0 || data.inclusions[0] is string))) &&
+        (!('exclusions' in data) || (data.exclusions is list && data.exclusions.size() <= 15 && (data.exclusions.size() == 0 || data.exclusions[0] is string))) &&
+        (!('images' in data) || (data.images is list && data.images.size() <= 6 && (data.images.size() == 0 || data.images[0] is string))) &&
+        data.status in ['ACTIVE', 'MAINTENANCE', 'ARCHIVED'] &&
+        (!('isSampleData' in data) || data.isSampleData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVehicleSchedule(data, vehicleId) {
+      return data.keys().hasAll(['vehicleId', 'activeSlots', 'updatedAt']) &&
+        data.keys().hasOnly(['vehicleId', 'activeSlots', 'updatedAt']) &&
+        data.vehicleId == vehicleId &&
+        isValidId(data.vehicleId) &&
+        data.activeSlots is map &&
+        data.activeSlots.size() <= 250 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'id', 'bookingRef', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'customerAddress', 'vehicleId', 'vehicleName',
+          'pickupAtMs', 'returnAtMs', 'pickupAtIso', 'returnAtIso', 'timezone',
+          'pickupLocation', 'destination', 'rentalType', 'durationDays',
+          'durationHours', 'baseRate', 'driverFee', 'extraCharges',
+          'discountAmount', 'totalAmount', 'requiredDeposit', 'amountPaid',
+          'balanceDue', 'status', 'paymentStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bookingRef', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'customerAddress', 'vehicleId', 'vehicleName',
+          'vehiclePlate', 'vehicleImage', 'pickupAtMs', 'returnAtMs',
+          'pickupAtIso', 'returnAtIso', 'timezone', 'pickupLocation',
+          'destination', 'destinationZone', 'rentalType', 'specialRequests', 'durationDays',
+          'durationHours', 'baseRate', 'driverFee', 'extraCharges',
+          'discountAmount', 'totalAmount', 'requiredDeposit', 'amountPaid',
+          'balanceDue', 'status', 'paymentStatus', 'expiresAtMs',
+          'adminNotes', 'cancellationReason', 'requirementsSubmitted',
+          'hasSeparateDriver', 'designatedDriverName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.bookingRef is string && data.bookingRef.size() >= 8 && data.bookingRef.size() <= 32 &&
+        data.bookingRef.matches('^RJEY-[0-9]{4}-[0-9]{4,}$') &&
+        isValidId(data.customerId) &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 180 &&
+        data.customerPhone is string && data.customerPhone.size() >= 5 && data.customerPhone.size() <= 40 &&
+        data.customerAddress is string && data.customerAddress.size() >= 4 && data.customerAddress.size() <= 300 &&
+        isValidId(data.vehicleId) &&
+        data.vehicleName is string && data.vehicleName.size() >= 2 && data.vehicleName.size() <= 120 &&
+        (!('vehiclePlate' in data) || (data.vehiclePlate is string && data.vehiclePlate.size() <= 24)) &&
+        (!('vehicleImage' in data) || (data.vehicleImage is string && data.vehicleImage.size() <= 500)) &&
+        data.pickupAtMs is number && data.returnAtMs is number && data.returnAtMs > data.pickupAtMs &&
+        data.pickupAtIso is string && data.pickupAtIso.size() <= 64 &&
+        data.returnAtIso is string && data.returnAtIso.size() <= 64 &&
+        data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 64 &&
+        data.pickupLocation is string && data.pickupLocation.size() >= 2 && data.pickupLocation.size() <= 240 &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 240 &&
+        (!('destinationZone' in data) || data.destinationZone in ['STANDARD', 'NORTH_LUZON']) &&
+        data.rentalType in ['Self-Drive', 'With Driver'] &&
+        (!('specialRequests' in data) || (data.specialRequests is string && data.specialRequests.size() <= 1000)) &&
+        data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 365 &&
+        data.durationHours is number && data.durationHours >= 1 && data.durationHours <= 8760 &&
+        data.baseRate is number && data.baseRate >= 0 &&
+        data.driverFee is number && data.driverFee >= 0 &&
+        data.extraCharges is number && data.extraCharges >= 0 &&
+        data.discountAmount is number && data.discountAmount >= 0 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.requiredDeposit is number && data.requiredDeposit >= 0 &&
+        data.amountPaid is number && data.amountPaid >= 0 &&
+        data.balanceDue is number && data.balanceDue >= 0 &&
+        data.status in ['PENDING', 'CONFIRMED', 'ACTIVE', 'COMPLETED', 'REJECTED', 'CANCELLED', 'CANCELLATION_REQUESTED', 'EXPIRED'] &&
+        data.paymentStatus in ['UNPAID', 'SUBMITTED', 'VERIFIED', 'REJECTED'] &&
+        (!('expiresAtMs' in data) || data.expiresAtMs is number) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000)) &&
+        (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 500)) &&
+        (!('requirementsSubmitted' in data) || data.requirementsSubmitted is bool) &&
+        (!('hasSeparateDriver' in data) || data.hasSeparateDriver is bool) &&
+        (!('designatedDriverName' in data) || (data.designatedDriverName is string && data.designatedDriverName.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBookingRequirement(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'bookingId', 'customerId', 'label', 'imageUrl', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bookingId', 'customerId', 'label', 'imageUrl', 'storagePath', 'createdAt'
+        ]) &&
+        data.id in ['driverLicenseFront', 'ltoPortalQr', 'governmentId', 'proofOfAddress', 'bookerValidId1', 'bookerValidId2'] &&
+        data.bookingId == bookingId &&
+        isValidId(data.bookingId) &&
+        isValidId(data.customerId) &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 100 &&
+        data.imageUrl is string && data.imageUrl.size() >= 10 && data.imageUrl.size() <= 400000 &&
+        data.imageUrl.matches('^(https://|http://|data:image/(jpeg|jpg|png|webp);base64,).*') &&
+        (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'id', 'bookingId', 'bookingRef', 'customerId', 'amount', 'method',
+          'referenceNumber', 'paymentDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'bookingId', 'bookingRef', 'customerId', 'customerName',
+          'vehicleName', 'amount', 'method', 'referenceNumber', 'paymentDate',
+          'proofUrl', 'proofStoragePath', 'status', 'notes', 'verifiedBy',
+          'rejectionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.bookingId) &&
+        data.bookingRef is string && data.bookingRef.size() >= 8 && data.bookingRef.size() <= 32 &&
+        isValidId(data.customerId) &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120)) &&
+        (!('vehicleName' in data) || (data.vehicleName is string && data.vehicleName.size() <= 120)) &&
+        data.amount is number && data.amount > 0 && data.amount <= 5000000 &&
+        data.method in ['GCASH', 'BANK_TRANSFER', 'CASH'] &&
+        data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 100 &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 40 &&
+        (!('proofUrl' in data) || (data.proofUrl is string && data.proofUrl.size() <= 400000 && (data.proofUrl == '' || data.proofUrl.matches('^(https://|http://|data:image/(jpeg|jpg|png|webp);base64,).*')))) &&
+        (!('proofStoragePath' in data) || (data.proofStoragePath is string && data.proofStoragePath.size() <= 400)) &&
+        data.status in ['SUBMITTED', 'VERIFIED', 'REJECTED'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 180)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll(['businessName', 'timezone', 'currency', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'businessName', 'tagline', 'phone', 'email', 'facebookUrl', 'address',
+          'businessHours', 'timezone', 'currency', 'cancellationPolicy', 'rentalTerms',
+          'pendingExpirationHours', 'cancellationCutoffHours', 'defaultDepositPercent',
+          'hourlyRateEnabled', 'extraDriverFeePerDay', 'faqs', 'updatedAt'
+        ]) &&
+        data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 120 &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 240)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 80)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('businessHours' in data) || (data.businessHours is string && data.businessHours.size() <= 160)) &&
+        data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 64 &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
+        (!('cancellationPolicy' in data) || (data.cancellationPolicy is string && data.cancellationPolicy.size() <= 3000)) &&
+        (!('rentalTerms' in data) || (data.rentalTerms is string && data.rentalTerms.size() <= 4000)) &&
+        (!('pendingExpirationHours' in data) || (data.pendingExpirationHours is number && data.pendingExpirationHours >= 0 && data.pendingExpirationHours <= 720)) &&
+        (!('cancellationCutoffHours' in data) || (data.cancellationCutoffHours is number && data.cancellationCutoffHours >= 0 && data.cancellationCutoffHours <= 720)) &&
+        (!('defaultDepositPercent' in data) || (data.defaultDepositPercent is number && data.defaultDepositPercent >= 0 && data.defaultDepositPercent <= 100)) &&
+        (!('hourlyRateEnabled' in data) || data.hourlyRateEnabled is bool) &&
+        (!('extraDriverFeePerDay' in data) || (data.extraDriverFeePerDay is number && data.extraDriverFeePerDay >= 0 && data.extraDriverFeePerDay <= 100000)) &&
+        (!('faqs' in data) || (data.faqs is list && data.faqs.size() <= 30 && (data.faqs.size() == 0 || data.faqs[0] is map))) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethodSettings(data) {
+      return data.keys().hasAll(['gcashEnabled', 'bankEnabled', 'cashEnabled', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'gcashEnabled', 'gcashAccountName', 'gcashNumber', 'gcashNotes',
+          'bankEnabled', 'bankName', 'bankAccountName', 'bankAccountNumber', 'bankNotes',
+          'cashEnabled', 'cashNotes', 'updatedAt'
+        ]) &&
+        data.gcashEnabled is bool &&
+        (!('gcashAccountName' in data) || (data.gcashAccountName is string && data.gcashAccountName.size() <= 120)) &&
+        (!('gcashNumber' in data) || (data.gcashNumber is string && data.gcashNumber.size() <= 60)) &&
+        (!('gcashNotes' in data) || (data.gcashNotes is string && data.gcashNotes.size() <= 600)) &&
+        data.bankEnabled is bool &&
+        (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120)) &&
+        (!('bankAccountName' in data) || (data.bankAccountName is string && data.bankAccountName.size() <= 120)) &&
+        (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 80)) &&
+        (!('bankNotes' in data) || (data.bankNotes is string && data.bankNotes.size() <= 600)) &&
+        data.cashEnabled is bool &&
+        (!('cashNotes' in data) || (data.cashNotes is string && data.cashNotes.size() <= 600)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        data.actorUid == request.auth.uid &&
+        data.actorEmail is string && data.actorEmail.size() <= 180 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'CUSTOMER' || isAdmin());
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'address', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (existing().status == 'ACTIVE' || isAdmin());
+      allow list: if resource.data.status == 'ACTIVE' || isAdmin();
+      allow create: if isValidId(vehicleId) &&
+        isAdmin() &&
+        isValidVehicle(incoming()) &&
+        incoming().id == vehicleId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(vehicleId) &&
+        isAdmin() &&
+        isValidVehicle(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /vehicleSchedules/{vehicleId} {
+      allow get: if isValidId(vehicleId);
+      allow list: if true;
+      allow create: if isValidId(vehicleId) &&
+        isAdmin() &&
+        isValidVehicleSchedule(incoming(), vehicleId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(vehicleId) &&
+        isAdmin() &&
+        isValidVehicleSchedule(incoming(), vehicleId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /bookingCounters/{yearKey} {
+      allow get: if isVerified() && yearKey.matches('^20[0-9]{2}$');
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        yearKey.matches('^20[0-9]{2}$') &&
+        incoming().keys().hasAll(['lastNumber', 'updatedAt']) &&
+        incoming().keys().hasOnly(['lastNumber', 'updatedAt']) &&
+        incoming().lastNumber == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        yearKey.matches('^20[0-9]{2}$') &&
+        incoming().keys().hasAll(['lastNumber', 'updatedAt']) &&
+        incoming().keys().hasOnly(['lastNumber', 'updatedAt']) &&
+        incoming().lastNumber is number &&
+        incoming().lastNumber == existing().lastNumber + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastNumber', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (isAdmin() || (isVerified() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(bookingId) &&
+        isVerified() &&
+        isValidBooking(incoming()) &&
+        incoming().id == bookingId &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().paymentStatus == 'UNPAID' &&
+        incoming().amountPaid == 0 &&
+        incoming().balanceDue == incoming().totalAmount &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId));
+      allow update: if isValidId(bookingId) &&
+        isVerified() &&
+        isValidBooking(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().bookingRef == existing().bookingRef &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().customerId == request.auth.uid &&
+            existing().status in ['PENDING', 'CONFIRMED', 'ACTIVE'] &&
+            incoming().paymentStatus == 'SUBMITTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          ) ||
+          (
+            existing().customerId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'updatedAt'])
+          ) ||
+          (
+            existing().customerId == request.auth.uid &&
+            existing().status == 'CONFIRMED' &&
+            incoming().status == 'CANCELLATION_REQUESTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancellationReason', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bookingId) && isAdmin();
+
+      match /requirements/{requirementId} {
+        allow get: if isValidId(bookingId) && isValidId(requirementId) && (
+          isAdmin() ||
+          (isVerified() && get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid)
+        );
+        allow list: if isValidId(bookingId) && (
+          isAdmin() ||
+          (isVerified() && get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid)
+        );
+        allow create: if isValidId(bookingId) &&
+          isValidId(requirementId) &&
+          isVerified() &&
+          isValidBookingRequirement(incoming(), bookingId) &&
+          incoming().id == requirementId &&
+          incoming().customerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/bookings/$(bookingId)) &&
+          getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(bookingId) && isValidId(requirementId) && isAdmin();
+      }
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isVerified() && existing().customerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.customerId == request.auth.uid);
+      allow create: if isValidId(paymentId) &&
+        isVerified() &&
+        isValidPayment(incoming()) &&
+        incoming().id == paymentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/bookings/$(incoming().bookingId)) &&
+        (
+          isAdmin() ||
+          (
+            incoming().customerId == request.auth.uid &&
+            get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid &&
+            incoming().status == 'SUBMITTED' &&
+            incoming().method in ['GCASH', 'BANK_TRANSFER']
+          )
+        );
+      allow update: if isValidId(paymentId) &&
+        isAdmin() &&
+        isValidPayment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().bookingId == existing().bookingId &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /businessSettings/public {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidPublicSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /businessSettings/paymentMethods {
+      allow get: if isVerified();
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidPaymentMethodSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminActivityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidAdminLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
